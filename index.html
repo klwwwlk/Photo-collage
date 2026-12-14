@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#16171a">
-<title>Photo Collage v6 | 拼貼工作室</title>
+<title>Photo Collage v6.2 | 拼貼工作室</title>
 <style>
 :root{
   --bg:#16171a;--s:#1f2024;--s2:#2a2b31;--l:#34353c;--t:#ececf0;--d:#8b8c96;--a:#8b9bff;--ok:#34c759;--warn:#ff453a;
@@ -122,7 +122,6 @@ header button{background:none;width:40px;min-height:38px;font-size:17px;padding:
 .p{display:none;flex-direction:column;gap:11px;width:100%;min-width:0}.p.on{display:flex}
 h4{margin:0 0 6px;font-size:12px;font-weight:500;color:var(--d);display:flex;justify-content:space-between;align-items:center}
 
-/* 自適應網格：絕不撐破手機螢幕寬度 */
 .seg{
   display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));
   gap:5px;width:100%;min-width:0;
@@ -157,9 +156,9 @@ input[type=range]::-moz-range-thumb:active{transform:scale(1.08);background:var(
 .swatch-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .sw{width:28px;height:28px;min-height:0;border-radius:50%;padding:0;border:2px solid #ffffff33;flex:none}
 .hint{color:var(--d);font-size:11.5px;line-height:1.45}
+.ig-badge{background:#8b9bff18;border:1px solid #8b9bff44;color:#cfd6ff;padding:8px 10px;border-radius:7px;font-size:11.5px;line-height:1.45}
 .go{min-height:46px;font-weight:600;width:100%}
 
-/* 濾鏡專屬網格 */
 .f-cats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;width:100%}
 .f-cats button{min-height:34px;font-size:12px;padding:0 4px}
 .f-grid{
@@ -192,7 +191,7 @@ input[type=color]{width:100%;height:38px;border:0;border-radius:7px;background:v
 </head>
 <body>
 <header>
-  <h1>拼貼工作室 <small>v6</small></h1>
+  <h1>拼貼工作室 <small>v6.2</small></h1>
   <div class="hdr-btns">
     <button id="deselBtn" title="取消藍框預覽" aria-label="取消選取框">👁</button>
     <button id="cl" title="收合面板" aria-label="收合面板">⌄</button>
@@ -228,16 +227,16 @@ input[type=color]{width:100%;height:38px;border:0;border-radius:7px;background:v
 <script>
 const $=s=>document.querySelector(s),cv=$('#cv'),stage=$('#stage'),panel=$('#panel'),strip=$('#strip');
 
-/* ---------- 預設參數（預設直式 9:16） ---------- */
+/* ---------- 預設參數 ---------- */
 const D={
-  ratio:'9:16',res:2160,margin:24,gap:12,radius:0,
+  ratio:'3:4',res:1440,margin:24,gap:12,radius:0,
   bw:0,bc:'#ffffff',sh:0,shA:60,shD:14,shB:30,shO:50,shC:'#000000',
-  snap:1,bgS:0,bg:'black',bgc:'#2a2b31',blur:60,grain:0,
+  snap:1,bgS:0,bg:'white',bgc:'#2a2b31',blur:60,grain:0,
   cap:'',capS:5,capC:'#ffffff',capP:'bottom',
-  fmt:'image/jpeg',q:92
+  fmt:'image/jpeg',enc:'auto',q:88
 };
 const DT={
-  z:1,x:0,y:0,fit:'cover',rot:0,flip:0,
+  z:1,x:0,y:0,fit:'contain',rot:0,flip:0,
   br:100,ct:100,sa:100,
   fid:'none',fi:85,fp1:0,fp2:50
 };
@@ -245,6 +244,7 @@ const DT={
 let G={...D,lay:0,dir:'row',t:[1],P:[1],S:[[1]]};
 let items=[],sel=[],T={},act=-1,hist=[],hi=-1,dirty=0,busy=0;
 let PR=[],PV=[],raf=0,GD={},modeAct=null,eyeColor='#000000',BC={};
+let mozEncPromise=null;
 
 const byId=id=>items.find(i=>i.id===id);
 const tf=id=>T[id]||(T[id]={...DT});
@@ -252,9 +252,8 @@ const msg=t=>$('#st').textContent=t;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const NZ=new Float32Array(65536).map(()=>Math.random()-.5);
 
-/* ---------- 36 款風格濾鏡資料庫（底片 / 紋理質感 / 色彩實驗 / 特殊調色） ---------- */
+/* ---------- 風格濾鏡資料庫 ---------- */
 const FILTERS=[
-  // 1. 底片模擬 (9)
   {id:'portra400',cat:'film',name:'Portra 400',c:'#e5b899',p1:'色溫暖調',p2:'底片顆粒'},
   {id:'gold200',cat:'film',name:'Gold 200',c:'#f2be5c',p1:'琥珀金調',p2:'底片顆粒'},
   {id:'ektar100',cat:'film',name:'Ektar 100',c:'#d9534f',p1:'濃郁飽和',p2:'底片顆粒'},
@@ -265,7 +264,6 @@ const FILTERS=[
   {id:'hp5',cat:'film',name:'HP5 黑白底片',c:'#8e8e93',p1:'銀鹽反差',p2:'銀鹽顆粒'},
   {id:'polaroid',cat:'film',name:'SX-70 拍立得',c:'#d8cca3',p1:'褪色暗部',p2:'相紙顆粒'},
 
-  // 2. 紋理質感 (9)
   {id:'silvergrain',cat:'texture',name:'粗銀鹽顆粒',c:'#9a9aa1',p1:'顆粒粗細',p2:'微對比'},
   {id:'mattepaper',cat:'texture',name:'霧面美術紙',c:'#c7c3ba',p1:'霧面抬黑',p2:'紙張纖維'},
   {id:'canvasweave',cat:'texture',name:'油畫布紋理',c:'#b59e7a',p1:'布紋疏密',p2:'浮雕深度'},
@@ -276,7 +274,6 @@ const FILTERS=[
   {id:'halftone',cat:'texture',name:'印刷網點',c:'#78828c',p1:'網點大小',p2:'油墨反差'},
   {id:'vignette',cat:'texture',name:'古典鏡頭暗角',c:'#3a3b42',p1:'暗角範圍',p2:'暗角濃度'},
 
-  // 3. 色彩實驗 (9)
   {id:'popred',cat:'color',name:'抽色：留紅',c:'#ff3b30',p1:'紅色容差',p2:'背景反差'},
   {id:'popblue',cat:'color',name:'抽色：留藍',c:'#007aff',p1:'藍色容差',p2:'背景反差'},
   {id:'popgold',cat:'color',name:'抽色：留金黃',c:'#ffcc00',p1:'黃色容差',p2:'背景反差'},
@@ -287,7 +284,6 @@ const FILTERS=[
   {id:'duotone_vg',cat:'color',name:'雙色：紫與金',c:'#9b5de5',p1:'色調平衡',p2:'雙色反差'},
   {id:'crossprocess',cat:'color',name:'C41 負沖實驗',c:'#52b788',p1:'青綠偏色',p2:'反差衝擊'},
 
-  // 4. 特殊調色 (9)
   {id:'cinema',cat:'mood',name:'好萊塢電影感',c:'#2b7a8c',p1:'青橘比重',p2:'暗部層次'},
   {id:'cyberpunk',cat:'mood',name:'賽博龐克霓虹',c:'#ff00aa',p1:'霓虹色偏',p2:'暗夜高反差'},
   {id:'dreamcore',cat:'mood',name:'夢核粉紫薄霧',c:'#d8b4f8',p1:'粉青夢幻偏',p2:'柔霧光暈'},
@@ -306,15 +302,13 @@ const FILTERS=[
 ];
 const FMAP=Object.fromEntries(FILTERS.map(f=>[f.id,f]));
 
-/* ---------- 濾鏡像素處理引擎（支援全瀏覽器與快取） ---------- */
-/* ---------- v6 濾鏡引擎：S 曲線 / 分離色調 / 亮度加權顆粒 / 真實光暈 ---------- */
+/* ---------- 濾鏡像素處理引擎 ---------- */
 let CMP=0,HH=0,SS=0;
 const keepLay=()=>applyLay(Math.min(G.lay,LAY(sel.length).length-1));
 const hash=(x,y)=>{let n=(Math.imul(x,374761393)+Math.imul(y,668265263))|0;n=Math.imul(n^(n>>>13),1274126177);return((n^(n>>>16))>>>0)/4294967296-.5};
 const c01=v=>v<0?0:v>1?1:v;
 const sc=(v,k)=>{const q=c01(v);return v+k*(q*q*(3-2*q)-q)};
 function hs(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),dl=mx-mn;SS=mx?dl/mx:0;if(dl<1e-4){HH=0;return}let h=mx===r?((g-b)/dl)%6:mx===g?(b-r)/dl+2:(r-g)/dl+4;h*=60;HH=h<0?h+360:h}
-// c反差 s飽和 f褪色(黑位抬升) g色溫增益 sh/hi暗部/亮部色 gr顆粒 gs粗細 v暗角 m黑白權重 e曝光 br/bt/bk/bc/bs 光暈(半徑/門檻/強度/色/擴散) k=第2參數控制項 keep=沿用原標籤
 const LK={
 portra400:{c:.1,s:.9,f:.015,g:[1.03,1,.96],sh:[-.004,.008,.012],hi:[.022,.01,-.012],gr:.035},
 gold200:{c:.15,s:1.1,f:.01,g:[1.06,1.02,.88],hi:[.03,.015,-.03],gr:.045},
@@ -353,7 +347,6 @@ const P2N={gr:'顆粒強度',c:'反差',f:'褪色程度',v:'暗角濃度',b:'光
 FILTERS.forEach(f=>{const L=LK[f.id];if(L&&!L.keep){f.p1='冷 ↔ 暖色調';f.p2=P2N[L.k||'gr']}});
 const GTO=[[.05,.2,.3],[.55,.48,.44],[1,.64,.3]],GVG=[[.16,.07,.32],[.55,.38,.55],[.98,.82,.35]];
 
-/* 取得「高光擴散」用的模糊圖（降採樣再放大，Safari 也可用） */
 function blurData(src,w,h,rad){
   const f=Math.max(2,(rad/2)|0),sw=Math.max(8,(w/f)|0),sh=Math.max(8,(h/f)|0);
   const mk=(a,b)=>{const c=document.createElement('canvas');c.width=a;c.height=b;const x=c.getContext('2d');x.imageSmoothingQuality='high';return[c,x]};
@@ -374,9 +367,7 @@ function processImageWithFilter(srcBmp,t){
   const img=ctx.getImageData(0,0,w,h),d=img.data;
   const sp=(fid==='flutedglass'||fid==='frostedglass'||fid==='rgbsplit'||fid==='vhs')?new Uint8ClampedArray(d):null;
   const W1=w-1,H1=h-1,invW=1/w,invH=1/h;
-  // 基礎亮度 / 對比 / 飽和
   const bri=t.br/100,ctB=(t.ct-100)/100,ctF=(1+ctB)/(1-ctB*.92),sat=t.sa/100;
-  // 風格參數
   const Lv=k=>(L[k]||0)*(L.k===k?pm:1);
   const lc=Lv('c')+p1*(L.p1c||0),lf=Lv('f'),lv=Lv('v'),lgr=Lv('gr'),mono=L.m,bs=L.bs||0;
   const ls=L.s==null?1:L.k==='s'?1+(L.s-1)*pm:L.s,wv=L.w||[.06,0,-.06],lg=(L.g||[1,1,1]).map((v,i)=>v*(1+p1*wv[i])*(L.e||1));
@@ -441,7 +432,6 @@ function processImageWithFilter(srcBmp,t){
           r=1-(1-r)*(1-m*bc[0]);g=1-(1-g)*(1-m*bc[1]);b=1-(1-b)*(1-m*bc[2]);
         }
         if(lv){const dx=nx-.5,dy=ny-.5,q=(dx*dx+dy*dy)*4-vp;if(q>0){const vg=1-lv*q*q*.25;r*=vg;g*=vg;b*=vg}}
-        // 後製類特效
         if(fid==='lightleak'){
           const dd=Math.hypot((nx-(.2+(p1+1)*.3))*.9,ny*1.1),m=Math.min(.95,Math.pow(c01(1-dd*1.5),2)*p2*1.8),u=c01(dd*1.5);
           r=1-(1-r)*(1-m);g=1-(1-g)*(1-m*(.5-.3*u));b=1-(1-b)*(1-m*(.1+.25*u));
@@ -467,6 +457,23 @@ function processImageWithFilter(srcBmp,t){
   }
   ctx.putImageData(img,0,0);
   return c;
+}
+
+/* 多段高品質漸進式縮圖 */
+function stepDown(src,tw,th){
+  const tW=Math.max(1,Math.round(tw)),tH=Math.max(1,Math.round(th));
+  if(src.width<=tW*1.8&&src.height<=tH*1.8)return src;
+  let cur=src,tmp=null;
+  while(cur.width*0.5>tW&&cur.height*0.5>tH){
+    const nw=Math.max(tW,Math.round(cur.width*0.5));
+    const nh=Math.max(tH,Math.round(cur.height*0.5));
+    const c=document.createElement('canvas');c.width=nw;c.height=nh;
+    const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+    x.drawImage(cur,0,0,nw,nh);
+    if(tmp&&tmp!==src)tmp.width=0;
+    tmp=c;cur=c;
+  }
+  return cur;
 }
 
 function getFilteredSource(o,pv){
@@ -541,13 +548,18 @@ function geo(W,H,m,g){
 
 /* ---------- 畫布尺寸與繪製 ---------- */
 function size(){
-  let a=9/16;
+  let a=3/4;
   if(G.ratio==='native'){
     const o=byId(sel[0]);
     if(o)a=tf(o.id).rot%180?o.h/o.w:o.w/o.h;
   }else{
     const[p,q]=G.ratio.split(':');
     a=p/q;
+  }
+  if(G.res===1440){
+    // 寬度基準 1440 px：3:4 為 1440×1920，4:3 為 1440×1080
+    if(a>=1)return[1440,Math.round(1440/a)];
+    return[1440,Math.round(1440/a)];
   }
   return a>=1?[G.res,Math.round(G.res/a)]:[Math.round(G.res*a),G.res];
 }
@@ -591,7 +603,6 @@ function guides(x){
   x.restore();
 }
 
-/* 智慧無縫陰影渲染：當間距為 0 時，自動消除兩圖接縫處的陰影 */
 const SHC=document.createElement('canvas');
 function renderShadows(x,boxes,W,H,u){
   if(!G.sh||G.shO<=0||!boxes.length)return;
@@ -625,14 +636,12 @@ function renderShadows(x,boxes,W,H,u){
     sx.save();
     sx.shadowColor=col;sx.shadowBlur=sb;sx.shadowOffsetX=ox;sx.shadowOffsetY=oy;
     sx.fillStyle='#000';
-    // 在相鄰無間距接縫處微幅外擴陰影投射體，讓外圍陰影連續不出現接縫凹痕
     const ex=tc.l?1.5:0,er=tc.r?1.5:0,et=tc.t?1.5:0,eb=tc.b?1.5:0;
     rr(sx,b.vx-ex,b.vy-et,b.vw+ex+er,b.vh+et+eb,b.rad);
     sx.fill();
     sx.restore();
   });
 
-  // 若間距為 0，挖空所有照片內部與接縫區域，確保接縫處完全無陰影溢入
   if(zeroGap){
     sx.save();
     sx.globalCompositeOperation='destination-out';
@@ -648,8 +657,10 @@ function renderShadows(x,boxes,W,H,u){
   x.drawImage(SHC,0,0);
 }
 
-function drawCellImage(x,t,box,s){
+function drawCellImage(x,t,box,s,pv){
   const q=t.rot%180;
+  const dw=q?box.dh:box.dw,dh=q?box.dw:box.dh;
+  const drawSrc=pv?s:stepDown(s,dw,dh);
   x.save();
   rr(x,box.vx,box.vy,box.vw,box.vh,box.rad);
   x.clip();
@@ -658,8 +669,9 @@ function drawCellImage(x,t,box,s){
   x.translate(box.dx+box.dw/2,box.dy+box.dh/2);
   if(t.flip)x.scale(-1,1);
   x.rotate(t.rot*Math.PI/180);
-  x.drawImage(s,-(q?box.dh:box.dw)/2,-(q?box.dw:box.dh)/2,q?box.dh:box.dw,q?box.dw:box.dh);
+  x.drawImage(drawSrc,-dw/2,-dh/2,dw,dh);
   x.restore();
+  if(!pv&&drawSrc!==s)drawSrc.width=0;
   if(G.bw>0){x.save();rr(x,box.vx,box.vy,box.vw,box.vh,box.rad);x.clip();x.strokeStyle=G.bc;x.lineWidth=G.bw*box.u*2;x.stroke();x.restore();}
 }
 
@@ -673,7 +685,6 @@ function render(c,W,H,pv){
   const u=Math.max(W,H)/1080;
   const bgObj=objs[clamp(G.bgS,0,objs.length-1)];
 
-  // 背景層
   if(G.bg==='blur'){
     const bgSrc=getFilteredSource(bgObj,pv);
     const bt=tf(bgObj.id);
@@ -686,13 +697,12 @@ function render(c,W,H,pv){
     }else{
       blurBg(x,bgSrc,W,H,G.blur*u,cacheKey);
     }
-    if(!pv&&bgSrc!==bgObj.bmp)bgSrc.width=0;
+    if(!pv&&bgSrc!==bgObj.bmp&&bgSrc!==bgObj.prev)bgSrc.width=0;
   }else{
     x.fillStyle=G.bg==='white'?'#fff':G.bg==='auto'?bgObj.avg:G.bg==='custom'?G.bgc:'#000';
     x.fillRect(0,0,W,H);
   }
 
-  // 計算格子幾何
   const{R,V}=geo(W,H,G.margin*u,G.gap*u);
   const rad=G.radius*u;
   const renderList=[];
@@ -710,17 +720,14 @@ function render(c,W,H,pv){
     }
   });
 
-  // 1. 先繪製智慧接縫感應陰影
   renderShadows(x,renderList.map(it=>it.box),W,H,u);
 
-  // 2. 再繪製各照片主體
   renderList.forEach(it=>{
     const src=getFilteredSource(it.o,pv);
-    drawCellImage(x,it.t,it.box,src);
-    if(!pv&&src!==it.o.bmp)src.width=0;
+    drawCellImage(x,it.t,it.box,src,pv);
+    if(!pv&&src!==it.o.bmp&&src!==it.o.prev)src.width=0;
   });
 
-  // 3. 標題文字
   if(G.cap){
     x.save();
     const fs=W*G.capS/100,ls=G.cap.split('\n'),lh=fs*1.25,tot=lh*ls.length,m=G.margin*u+fs*.3;
@@ -732,7 +739,6 @@ function render(c,W,H,pv){
     x.restore();
   }
 
-  // 4. 預覽輔助線與低干擾選取角標（act === -1 時完全不顯示框線）
   if(pv){
     PR=R;PV=V;
     if(modeAct!=='eye'){
@@ -744,7 +750,6 @@ function render(c,W,H,pv){
         x.strokeStyle=modeAct==='swap'?'#34c759':'rgba(255,255,255,0.92)';
         x.lineWidth=2.5;
         x.shadowColor='rgba(0,0,0,0.75)';x.shadowBlur=4;
-        // 四角 L 型簡約角標，不遮擋照片四周畫面
         x.beginPath();
         x.moveTo(r.x+pad,r.y+pad+brk);x.lineTo(r.x+pad,r.y+pad);x.lineTo(r.x+pad+brk,r.y+pad);
         x.moveTo(r.x+r.w-pad-brk,r.y+pad);x.lineTo(r.x+r.w-pad,r.y+pad);x.lineTo(r.x+r.w-pad,r.y+pad+brk);
@@ -752,7 +757,6 @@ function render(c,W,H,pv){
         x.moveTo(r.x+r.w-pad-brk,r.y+r.h-pad);x.lineTo(r.x+r.w-pad,r.y+r.h-pad);x.lineTo(r.x+r.w-pad,r.y+r.h-pad-brk);
         x.stroke();
 
-        // 左上角精緻編號膠囊
         const tag=modeAct==='swap'?`對調 #${act+1}`:`#${act+1}`;
         x.font='600 11px system-ui,sans-serif';
         const tw=x.measureText(tag).width+12;
@@ -763,7 +767,6 @@ function render(c,W,H,pv){
         x.fillText(tag,r.x+6+tw/2,r.y+16);
       }
 
-      // 分隔線拖曳把手
       x.fillStyle='rgba(255,255,255,.88)';
       x.shadowColor='rgba(0,0,0,.65)';x.shadowBlur=4;
       V.forEach(d=>{
@@ -793,7 +796,7 @@ function draw(){
   });
 }
 
-/* ---------- 載入與管理圖片（手動選擇才加入拼圖） ---------- */
+/* ---------- 載入與管理圖片 ---------- */
 const viaImg=f=>new Promise((ok,no)=>{
   const u=URL.createObjectURL(f),i=new Image();
   i.onload=()=>{createImageBitmap(i).then(ok,no);URL.revokeObjectURL(u);};
@@ -845,7 +848,6 @@ async function addFiles(fl){
       el.onclick=()=>onThumbClick(id);
       if(b!==full&&b.close)b.close();
       items.push(o);
-      // 不自動塞進 sel，交由使用者手動點選組合！
       ok++;
     }catch{bad++;}
   }
@@ -856,7 +858,6 @@ async function addFiles(fl){
 }
 
 function onThumbClick(id){
-  // 若正在「直接對調位置」模式
   if(modeAct==='swap'&&act>=0){
     const targetIdx=sel.indexOf(id);
     if(targetIdx>-1&&targetIdx!==act){
@@ -866,7 +867,6 @@ function onThumbClick(id){
       msg(`已對調第 ${targetIdx+1} 張與另一張圖片的位置`);
       return;
     }else if(targetIdx===-1&&sel[act]){
-      // 也可直接與尚未加入拼圖的照片替換位置
       sel[act]=id;
       endMode();ui();snap();
       msg(`已替換為新選取的照片`);
@@ -944,7 +944,7 @@ function shuffleCollage(){
   ui();snap();msg('已隨機打亂拼圖順序');
 }
 
-/* ---------- 頂部互動模式（吸色 / 直接對調） ---------- */
+/* ---------- 頂部互動模式 ---------- */
 function startMode(m,text,color){
   modeAct=m;
   const b=$('#banner'),ico=$('#ebi');
@@ -977,14 +977,14 @@ let activeFilterCat='all';
 
 const pages=[
   // 分頁 0：版面
-  `<div><h4>輸出比例</h4>${sg('ratio',[['9:16','9:16 限動'],['4:5','4:5 直式'],['3:4','3:4'],['1:1','1:1 正方'],['4:3','4:3'],['16:9','16:9 橫式'],['native','首圖比例']])}</div>
+  `<div><h4>輸出比例</h4>${sg('ratio',[['3:4','3:4 IG直式'],['4:3','4:3 IG橫式'],['4:5','4:5 直式'],['9:16','9:16 限動'],['1:1','1:1 正方'],['16:9','16:9 橫式'],['native','首圖比例']])}</div>
    <div><h4>拼圖版型 <span class="hint">拖曳畫布白色把手可微調比例</span></h4><div class="seg" id="lays"></div></div>
    <div class="row"><button type="button" id="rd">還原分隔比例</button><button type="button" id="shuf">隨機打亂順序</button></div>
    <div class="row"><button type="button" id="clrSel">清空拼圖畫面</button><button type="button" id="deselPanel">取消選取框</button></div>`,
 
   // 分頁 1：單圖
   `<div><h4>點選要編輯的圖片（點畫布外空白處可取消藍框）</h4><div class="seg" id="pills"></div></div>
-   ${sg('fit',[['cover','填滿格子'],['contain','完整顯示']],'c','cols-2')}
+   ${sg('fit',[['contain','完整顯示（不裁切）'],['cover','填滿格子']],'c','cols-2')}
    <div><h4>對齊與磁吸</h4>${sg('snap',[[1,'磁吸：開'],[0,'磁吸：關']],'g','cols-2')}</div>
    <div class="seg" id="al">
      <button type="button" data-a="l">靠左</button><button type="button" data-a="h">水平置中</button><button type="button" data-a="r">靠右</button>
@@ -1012,15 +1012,15 @@ const pages=[
    ${sl('飽和度','sa',0,200,1,'%','c')}
    <div class="hint">單指拖曳平移、雙指縮放。雙擊任意滑桿圓點或數值可立即歸零；雙擊畫布上的照片可重設縮放與位置。</div>`,
 
-  // 分頁 2：濾鏡（36 款 + 細調參數 + 一鍵套用全部）
+  // 分頁 2：濾鏡
   `<div>
      <h4>選擇風格濾鏡（共 ${FILTERS.length} 款）<span class="hint" id="fCurName">原圖無濾鏡</span></h4>
      <div class="f-cats" id="fCats">
-       <button type="button" class="on" data-cat="all">全部 36</button>
-       <button type="button" data-cat="film">底片 9</button>
-       <button type="button" data-cat="texture">質感 9</button>
-       <button type="button" data-cat="color">色彩 9</button>
-       <button type="button" data-cat="mood">調色 9</button>
+       <button type="button" class="on" data-cat="all">全部</button>
+       <button type="button" data-cat="film">底片</button>
+       <button type="button" data-cat="texture">質感</button>
+       <button type="button" data-cat="color">色彩</button>
+       <button type="button" data-cat="mood">調色</button>
      </div>
    </div>
    <div class="f-grid" id="fGrid"></div>
@@ -1032,11 +1032,13 @@ const pages=[
      <button type="button" id="applyToneAll">套用濾鏡+明暗至全部</button>
    </div>
    <div class="row">
-     <button type="button" id="cmpBtn" style="grid-column:1/-1">👁 按住對比原圖</button><button type="button" id="rndFilter" style="grid-column:1/-1">🎲 隨機濾鏡（套用到目前這張）</button><button type="button" id="resetFilterOne">還原此圖濾鏡</button>
+     <button type="button" id="cmpBtn" style="grid-column:1/-1">👁 按住對比原圖</button>
+     <button type="button" id="rndFilter" style="grid-column:1/-1">🎲 隨機濾鏡（套用到目前這張）</button>
+     <button type="button" id="resetFilterOne">還原此圖濾鏡</button>
      <button type="button" id="resetFilterAll">清除全部圖片濾鏡</button>
    </div>`,
 
-  // 分頁 3：樣式（間距、接縫感知陰影、自訂陰影顏色、文字標題）
+  // 分頁 3：樣式
   `${sl('外邊距','margin',0,120,1,'px')}
    ${sl('照片間距（0 時接縫無陰影）','gap',0,60,1,'px')}
    ${sl('照片圓角','radius',0,80,1,'px')}
@@ -1064,17 +1066,20 @@ const pages=[
    <input type="color" data-k="capC" data-sc="g">`,
 
   // 分頁 4：背景
-  `<div><h4>畫布背景樣式</h4>${sg('bg',[['black','純黑'],['white','純白'],['auto','取自圖片'],['blur','模糊圖片'],['custom','自訂色']])}</div>
+  `<div><h4>畫布背景樣式</h4>${sg('bg',[['white','純白'],['black','純黑'],['auto','取自圖片'],['blur','模糊圖片'],['custom','自訂色']])}</div>
    <div><h4>「模糊圖片」與「取自圖片」指定來源圖</h4><div class="seg" id="bgp"></div></div>
    <div class="row"><input type="color" data-k="bgc" data-sc="g"><button type="button" id="eyb">吸取畫布顏色</button></div>
    ${sl('背景模糊程度','blur',10,150,1,'px')}
    <div><h4>防色帶顆粒（匯出時加入，減少 IG 壓縮斷層）</h4>${sg('grain',[[0,'關'],[1,'輕'],[2,'中'],[3,'強']],'g','cols-4')}</div>`,
 
   // 分頁 5：輸出
-  `<div><h4>長邊解析度（手機建議 2160 以內）</h4>${sg('res',[[1080,'1080'],[2160,'2160'],[3240,'3240'],[4096,'4096']],'g','cols-4')}</div>
-   <div><h4>檔案格式</h4>${sg('fmt',[['image/jpeg','JPG'],['image/png','PNG'],['image/webp','WebP']],'g','cols-3')}</div>
-   ${sl('壓縮品質（JPG / WebP）','q',60,100,1,'%')}
+  `<div><h4>寬度／長邊基準（IG 最高畫質推薦 1440）</h4>${sg('res',[[1080,'1080'],[1440,'1440 IG'],[2160,'2160'],[3240,'3240'],[4096,'4096']],'g','cols-3')}</div>
+   <div><h4>檔案格式</h4>${sg('fmt',[['image/jpeg','JPG'],['image/png','PNG（無損）'],['image/webp','WebP']],'g','cols-3')}</div>
+   <div><h4>JPEG 編碼模式（JPG 生效）</h4>${sg('enc',[['auto','智慧（MozJPEG 優先）'],['native','標準 JPG（快速）']],'g','cols-2')}</div>
+   ${sl('壓縮品質（IG 最佳 85%～92%）','q',60,100,1,'%')}
+   <div class="row"><button type="button" id="presetIg34">一鍵 IG 3:4（1440×1920）</button><button type="button" id="presetIg43">一鍵 IG 4:3（1440×1080）</button></div>
    <div class="hint" id="info"></div>
+   <div class="ig-badge">💡 瀏覽器原生尚無官方 <b>jpegli</b> WASM 套件；本版在 <b>JPG</b> 下支援 <b>MozJPEG</b> 高效壓縮（離線或無網路時自動改用標準 JPG）。若需 <b>jpegli</b> 編碼，建議存 <b>PNG（無損）</b> 後交由 <b>Image Toolbox</b> 轉檔。</div>
    <button type="button" class="on go" id="save">儲存高畫質圖片</button>
    <button type="button" class="go" id="shr">系統分享圖片</button>`
 ];
@@ -1084,7 +1089,6 @@ panel.innerHTML=pages.map((h,i)=>`<div class="p${i?'':' on'}">${h}</div>`).join(
 document.querySelectorAll('#tabs button').forEach((b,i)=>b.onclick=()=>{
   document.querySelectorAll('#tabs button').forEach((x,j)=>x.classList.toggle('on',i===j));
   document.querySelectorAll('.p').forEach((p,j)=>p.classList.toggle('on',i===j));
-  // 若切換到單圖或濾鏡分頁而目前未選取任何圖片，自動選取第 1 張方便編輯
   if((i===1||i===2)&&act<0&&sel.length>0){
     act=0;ui();
   }
@@ -1188,6 +1192,15 @@ $('#resetFilterAll').onclick=()=>{
   syncCtl();draw();snap();msg('已清除所有圖片濾鏡');
 };
 
+$('#presetIg34').onclick=()=>{
+  G.ratio='3:4';G.res=1440;G.fmt='image/jpeg';G.q=88;
+  syncCtl();draw();snap();msg('已套用 IG 直式 3:4（1440×1920，品質 88%）');
+};
+$('#presetIg43').onclick=()=>{
+  G.ratio='4:3';G.res=1440;G.fmt='image/jpeg';G.q=88;
+  syncCtl();draw();snap();msg('已套用 IG 橫式 4:3（1440×1080，品質 88%）');
+};
+
 function syncCtl(){
   panel.querySelectorAll('[data-k]').forEach(el=>{
     const sc=el.dataset.sc,v=get(sc,el.dataset.k);
@@ -1243,7 +1256,7 @@ panel.addEventListener('click',e=>{
   put(s.dataset.sc,s.dataset.k,v);
   syncCtl();draw();snap();
 });
-// 滑桿防護：僅允許觸碰到圓形滑桿時拖動，觸碰橫軸軌道不跳動；雙擊圓形滑桿或數值可歸零
+
 const isNearThumb=(el,clientX)=>{
   const r=el.getBoundingClientRect(),mn=+el.min||0,mx=+el.max||100,v=Number(el.value);
   const thumbW=34,ratio=(v-mn)/(mx-mn||1);
@@ -1302,7 +1315,6 @@ panel.addEventListener('pointerup',e=>{
   }else{lel=el;lt=n;}
 });
 
-// 單圖與版面按鈕綁定
 $('#rot').onclick=()=>{const id=ensureActive();if(id){const t=tf(id);t.rot=(t.rot+90)%360;draw();syncCtl();snap();}};
 $('#flp').onclick=()=>{const id=ensureActive();if(id){const t=tf(id);t.flip=t.flip?0:1;draw();snap();}};
 $('#sw1').onclick=()=>swapStep(-1);
@@ -1325,7 +1337,6 @@ $('#shr').onclick=()=>exp(1);
 $('#cl').onclick=()=>{const m=$('#sheet').classList.toggle('mini');$('#cl').textContent=m?'⌃':'⌄';};
 $('#al').onclick=e=>{const b=e.target.closest('button');b&&align(b.dataset.a);};
 
-// 點擊畫布外空白背景（#stage）立即取消選取藍框！
 stage.addEventListener('pointerdown',e=>{
   if(e.target===stage&&act>=0){
     act=-1;endMode();ui();
@@ -1359,7 +1370,6 @@ function align(a){
   GD={};syncCtl();draw();snap();
 }
 
-// 畫布吸色器
 $('#eyb').onclick=()=>{
   if(!sel.length)return msg('請先加入照片至拼圖');
   eyeColor=G.bgc;
@@ -1453,7 +1463,6 @@ $('#file').onchange=e=>{addFiles(e.target.files);e.target.value='';};
 addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{e.preventDefault();e.dataTransfer&&addFiles(e.dataTransfer.files);});
 
-/* ---------- 復原 / 重做 ---------- */
 function snap(){
   const s=JSON.stringify({G,T,sel,act});
   if(hist[hi]===s)return;
@@ -1476,7 +1485,6 @@ function undo(d){
 $('#un').onclick=()=>undo(-1);
 $('#re').onclick=()=>undo(1);
 
-/* ---------- 畫布手勢（選圖 / 空白取消框線 / 拖曳 / 雙指縮放 / 分隔線） ---------- */
 (()=>{
   const P=new Map();let mode=null,dv=null,ld,d0,z0,rx=0,ry=0,lastTap=0,dblI=-1;
   const rw=()=>{const t=tf(sel[act]);rx=t.x;ry=t.y;};
@@ -1521,7 +1529,6 @@ $('#re').onclick=()=>undo(1);
         if(i!==act)pick(i);
         mode='pan';rw();
       }else{
-        // 點擊畫布邊距空白處也會取消選取框線
         if(act>=0){act=-1;endMode();ui();}
         mode=null;
       }
@@ -1559,17 +1566,42 @@ $('#re').onclick=()=>undo(1);
   cv.addEventListener('pointercancel',end);
 })();
 
-/* ---------- 高畫質匯出與分享 ---------- */
+/* ---------- MozJPEG WASM 編碼器（支援自動 fallback） ---------- */
+async function loadMozJpeg(){
+  if(mozEncPromise)return mozEncPromise;
+  mozEncPromise=(async()=>{
+    const mod=await import('https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/encode.js?module');
+    return mod.encode;
+  })().catch(()=>{mozEncPromise=null;return null;});
+  return mozEncPromise;
+}
+
+async function encodeCanvasBlob(c){
+  if(G.fmt==='image/jpeg'&&G.enc==='auto'){
+    try{
+      const mozEncode=await loadMozJpeg();
+      if(mozEncode){
+        msg('MozJPEG 編碼中…');
+        const imgData=c.getContext('2d').getImageData(0,0,c.width,c.height);
+        const buf=await mozEncode(imgData,{quality:G.q});
+        return new Blob([buf],{type:'image/jpeg'});
+      }
+    }catch{}
+  }
+  return new Promise(r=>c.toBlob(r,G.fmt,G.q/100));
+}
+
 async function exp(share){
   if(busy||!sel.length)return msg('請先選擇至少一張圖片加入拼圖');
   busy=1;msg('高畫質渲染中…');
-  await new Promise(r=>setTimeout(r,30));
+  await new Promise(r=>setTimeout(r,20));
   const[W,H]=size(),c=document.createElement('canvas');
   try{
     render(c,W,H,false);
-    const blob=await new Promise(r=>c.toBlob(r,G.fmt,G.q/100));
+    const blob=await encodeCanvasBlob(c);
     if(!blob)throw 0;
-    const name=`collage_v4_${Date.now()}.${{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[G.fmt]}`;
+    const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[G.fmt]||'jpg';
+    const name=`collage_v6_2_${W}x${H}_${Date.now()}.${ext}`;
     if(share){
       const f=new File([blob],name,{type:blob.type});
       if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
@@ -1579,7 +1611,8 @@ async function exp(share){
       document.body.append(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(a.href),8000);
     }
-    msg(`完成：${W}×${H}，${(blob.size/1048576).toFixed(1)} MB`);
+    const modeTag=G.fmt==='image/jpeg'?(G.enc==='auto'&&mozEncPromise?' · MozJPEG':' · 標準JPG'):'';
+    msg(`完成：${W}×${H}${modeTag}，${(blob.size/1048576).toFixed(2)} MB`);
   }catch(err){
     msg(err==='ns'?'此瀏覽器無法直接分享檔案，請改用「儲存高畫質圖片」':err&&err.name==='AbortError'?'已取消分享':'匯出失敗，請降低解析度後再試');
   }finally{
