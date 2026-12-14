@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#16171a">
-<title>Photo Collage v8 | 拼貼工作室</title>
+<title>Photo Collage v9 | 拼貼工作室</title>
 <style>
 :root{
   --bg:#16171a;--s:#1f2024;--s2:#2a2b31;--l:#34353c;--t:#ececf0;--d:#8b8c96;--a:#8b9bff;--ok:#34c759;--warn:#ff453a;
@@ -236,7 +236,7 @@ const $=s=>document.querySelector(s),cv=$('#cv'),stage=$('#stage'),panel=$('#pan
 const D={
   ratio:'3:4',res:1440,margin:24,gap:12,radius:0,
   bw:0,bc:'#ffffff',sh:0,shA:60,shD:14,shB:30,shO:50,shC:'#000000',
-  snap:1,bgS:0,bg:'white',bgc:'#2a2b31',blur:60,grain:0,
+  snap:1,bgS:0,bg:'white',bgc:'#2a2b31',blur:60,grain:0,dither:0,ditherScope:'smart',
   cap:'',capS:5,capC:'#ffffff',capP:'bottom',
   fmt:'image/jpeg',enc:'auto',q:88
 };
@@ -256,6 +256,112 @@ const tf=id=>T[id]||(T[id]={...DT});
 const msg=t=>$('#st').textContent=t;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const NZ=new Float32Array(65536).map(()=>Math.random()-.5);
+
+/* 8x8 Void-and-Cluster 藍噪點矩陣（供智慧邊緣偵測 1-bit 防色帶抖動使用） */
+const BLUE_NOISE_8X8=new Uint8Array([
+  34,29,17,21,30,35,12, 6,
+  10,47,56, 3,44,52,24,41,
+  60, 1,38,26,62,15,49, 4,
+  22,43,19,51, 8,33,58,27,
+  13,54, 7,36,46,20, 2,45,
+  40,28,63,14,25,57,37,16,
+   5,48,11,42,59, 9,53,31,
+  55,18,32,50, 0,39,23,61
+]);
+
+/* ---------- 智慧邊緣偵測 1-Bit 防色帶抖動引擎 ---------- */
+function applySmartAntiBandingDither(targetCanvas,level=1,opts={}){
+  const lv=level==='off'?0:(level==='light'?1:(level==='mid'?2:(level==='strong'?3:Number(level)||0)));
+  if(lv<=0||!targetCanvas||targetCanvas.width<3||targetCanvas.height<3)return;
+
+  const w=targetCanvas.width,h=targetCanvas.height;
+  const ctx=targetCanvas.getContext('2d',{willReadFrequently:true});
+  const imgData=ctx.getImageData(0,0,w,h);
+  const d=imgData.data;
+  const amp=lv===1?1.0:(lv===2?1.5:2.1);
+
+  /* 純模糊背景模式：整層皆為平滑漸層，直接套用亮度連動 1-bit 藍噪點抖動 */
+  if(opts.bgOnly){
+    for(let y=0;y<h;y++){
+      const rowOff=(y&7)<<3;
+      let idx=y*w*4;
+      for(let x=0;x<w;x++,idx+=4){
+        if(d[idx+3]===0)continue;
+        const bn=(BLUE_NOISE_8X8[rowOff+(x&7)]+0.5)/32.0-1.0;
+        const bitShift=Math.round(bn*amp);
+        if(bitShift!==0){
+          d[idx]=Math.max(0,Math.min(255,d[idx]+bitShift));
+          d[idx+1]=Math.max(0,Math.min(255,d[idx+1]+bitShift));
+          d[idx+2]=Math.max(0,Math.min(255,d[idx+2]+bitShift));
+        }
+      }
+    }
+    ctx.putImageData(imgData,0,0);
+    return;
+  }
+
+  /* 建立單通道亮度緩衝區供 $3\times3$ 梯度＋拉普拉斯邊緣檢測 */
+  const total=w*h;
+  const luma=new Uint8Array(total);
+  for(let i=0,p=0;i<total;i++,p+=4){
+    luma[i]=(77*d[p]+150*d[p+1]+29*d[p+2])>>8;
+  }
+
+  const highThresh=opts.edgeThreshold??9;
+  const lowThresh=Math.max(2,highThresh*0.35);
+  const invSpan=1/Math.max(1,highThresh-lowThresh);
+  const rects=Array.isArray(opts.rects)&&opts.rects.length
+    ?opts.rects
+    :[{vx:1,vy:1,vw:w-2,vh:h-2}];
+
+  for(let rIdx=0;rIdx<rects.length;rIdx++){
+    const rc=rects[rIdx];
+    const x0=Math.max(1,Math.floor(rc.vx));
+    const y0=Math.max(1,Math.floor(rc.vy));
+    const x1=Math.min(w-1,Math.ceil(rc.vx+rc.vw));
+    const y1=Math.min(h-1,Math.ceil(rc.vy+rc.vh));
+
+    for(let y=y0;y<y1;y++){
+      const row=y*w;
+      const bnRow=(y&7)<<3;
+      for(let x=x0;x<x1;x++){
+        const i=row+x;
+        const p=i*4;
+        if(d[p+3]===0)continue;
+
+        const c=luma[i];
+        const l=luma[i-1];
+        const r=luma[i+1];
+        const t=luma[i-w];
+        const b=luma[i+w];
+
+        const gx=Math.abs(r-l);
+        const gy=Math.abs(b-t);
+        const lap=Math.abs((c<<2)-l-r-t-b);
+        const edgeEnergy=Math.max(gx,gy,lap*0.75);
+
+        /* 超過門檻視為銳利細節或高反差邊緣，完全跳過以保持純淨 */
+        if(edgeEnergy>=highThresh)continue;
+
+        let weight=1.0;
+        if(edgeEnergy>lowThresh){
+          const tNorm=1.0-(edgeEnergy-lowThresh)*invSpan;
+          weight=tNorm*tNorm*(3.0-2.0*tNorm);
+        }
+
+        const bn=(BLUE_NOISE_8X8[bnRow+(x&7)]+0.5)/32.0-1.0;
+        const bitShift=Math.round(bn*amp*weight);
+        if(bitShift!==0){
+          d[p]=Math.max(0,Math.min(255,d[p]+bitShift));
+          d[p+1]=Math.max(0,Math.min(255,d[p+1]+bitShift));
+          d[p+2]=Math.max(0,Math.min(255,d[p+2]+bitShift));
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData,0,0);
+}
 
 /* ---------- 風格濾鏡資料庫 ---------- */
 const FILTERS=[
@@ -397,12 +503,12 @@ function processImageWithFilter(srcBmp,t){
     const vhsLn=isVhs?((y%per<per/2)?1:1-.18*pm):1;
     const gy=(y/gsz)|0;
     for(let x=0;x<w;x++){
-      const i=(yw+x)<<2,nx=x*invW;
+      const i=(yw+x)*4,nx=x*invW;
       let r=d[i],g=d[i+1],b=d[i+2];
       if(sp){
-        if(fid==='flutedglass'){const si=(yw+clamp((x+flS[x])|0,0,W1))<<2,rb=flR[x];r=sp[si]+rb;g=sp[si+1]+rb;b=sp[si+2]+rb}
-        else if(fid==='frostedglass'){const si=(clamp((y+hash(y,x+9)*2*jr)|0,0,H1)*w+clamp((x+hash(x,y)*2*jr)|0,0,W1))<<2;r=sp[si];g=sp[si+1];b=sp[si+2]}
-        else{const o=fid==='rgbsplit'?rgbOff:vOff;r=sp[(yw+clamp(x-o,0,W1))<<2];b=sp[((yw+clamp(x+o,0,W1))<<2)+2]}
+        if(fid==='flutedglass'){const si=(yw+clamp((x+flS[x])|0,0,W1))*4,rb=flR[x];r=sp[si]+rb;g=sp[si+1]+rb;b=sp[si+2]+rb}
+        else if(fid==='frostedglass'){const si=(clamp((y+hash(y,x+9)*2*jr)|0,0,H1)*w+clamp((x+hash(x,y)*2*jr)|0,0,W1))*4;r=sp[si];g=sp[si+1];b=sp[si+2]}
+        else{const o=fid==='rgbsplit'?rgbOff:vOff;r=sp[(yw+clamp(x-o,0,W1))*4];b=sp[((yw+clamp(x+o,0,W1))*4)+2]}
       }
       if(hasBasic){
         r*=bri;g*=bri;b*=bri;
@@ -592,7 +698,7 @@ function blurBg(x,s,W,H,b,k){
     t.getContext('2d').drawImage(s,(w-s.width*sc)/2,(h-s.height*sc)/2,s.width*sc,s.height*sc);
     if(k){if(BC.t)BC.t.width=0;BC={k,t};}
   }
-  x.imageSmoothingQuality='high';x.drawImage(t,0,0,W,H);
+  x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(t,0,0,W,H);
   x.fillStyle='rgba(0,0,0,.28)';x.fillRect(0,0,W,H);
   if(!k)t.width=0;
 }
@@ -687,13 +793,14 @@ function drawCellImage(x,t,box,s,pv){
 function render(c,W,H,pv){
   if(c.width!==W)c.width=W;
   if(c.height!==H)c.height=H;
-  const x=c.getContext('2d');
+  const x=c.getContext('2d',{willReadFrequently:!pv});
   const objs=sel.map(byId).filter(Boolean);
   if(!objs.length)return;
 
   const u=Math.max(W,H)/1080;
   const bgObj=objs[clamp(G.bgS,0,objs.length-1)];
 
+  /* 步驟 1：繪製畫布背景（模糊圖片或單色底圖） */
   if(G.bg==='blur'){
     const bgSrc=getFilteredSource(bgObj,pv);
     const bt=tf(bgObj.id);
@@ -729,14 +836,27 @@ function render(c,W,H,pv){
     }
   });
 
+  /* 步驟 2：繪製背景陰影（於照片之前，讓陰影平滑漸層可一併受到背景防色帶保護） */
   renderShadows(x,renderList.map(it=>it.box),W,H,u);
 
+  /* 步驟 3：匯出時若開啟智慧 1-Bit 抖動且背景為模糊圖片，先對背景層執行純背景 1-Bit 藍噪點抖動 */
+  if(!pv&&G.dither>0&&G.bg==='blur'){
+    applySmartAntiBandingDither(c,G.dither,{bgOnly:true});
+  }
+
+  /* 步驟 4：繪製所有拼貼照片格與邊框 */
   renderList.forEach(it=>{
     const src=getFilteredSource(it.o,pv);
     drawCellImage(x,it.t,it.box,src,pv);
     if(!pv&&src!==it.o.bmp&&src!==it.o.prev)src.width=0;
   });
 
+  /* 步驟 5：若作用範圍為「漸層＋模糊背景」，僅對各照片格區域執行智慧邊緣偵測 1-Bit 抖動（避開重複抖動背景與銳利細節） */
+  if(!pv&&G.dither>0&&G.ditherScope!=='bg'&&renderList.length){
+    applySmartAntiBandingDither(c,G.dither,{edgeThreshold:9,rects:renderList.map(it=>it.box)});
+  }
+
+  /* 步驟 6：最後才繪製文字標題圖層，確保文字邊緣維持最純淨的抗鋸齒銳利度 */
   if(G.cap){
     x.save();
     const fs=W*G.capS/100,ls=G.cap.split('\n'),lh=fs*1.25,tot=lh*ls.length,m=G.margin*u+fs*.3;
@@ -748,6 +868,7 @@ function render(c,W,H,pv){
     x.restore();
   }
 
+  /* 步驟 7：預覽標記或原本的獨立「防色帶顆粒（全圖微噪點）」設定 */
   if(pv){
     PR=R;PV=V;
     if(modeAct!=='eye'){
@@ -903,6 +1024,7 @@ function removePhotoById(id){
   if(o.bmp&&o.bmp.close)o.bmp.close();
   if(o.prev&&o.prev.close)o.prev.close();
   if(o.fPrev&&o.fPrev!==o.prev)o.fPrev.width=0;
+  if(BC.t){BC.t.width=0;BC={};}
   o.el.remove();
   items=items.filter(i=>i.id!==id);
   const sIdx=sel.indexOf(id);
@@ -927,6 +1049,7 @@ function removeCurrentFromCollage(){
 
 function clearCollage(){
   if(!sel.length)return;
+  if(BC.t){BC.t.width=0;BC={};}
   sel=[];act=-1;applyLay(0);endMode();ui();snap();
   msg('已清空拼圖畫面');
 }
@@ -1075,12 +1198,14 @@ const pages=[
    ${sl('字體大小','capS',2,15,.5,'%')}
    <input type="color" data-k="capC" data-sc="g">`,
 
-  // 分頁 4：背景
+  // 分頁 4：背景（保留原有「防色帶顆粒」，新增「智慧邊緣 1-Bit 防色帶抖動」）
   `<div><h4>畫布背景樣式</h4>${sg('bg',[['white','純白'],['black','純黑'],['auto','取自圖片'],['blur','模糊圖片'],['custom','自訂色']])}</div>
    <div><h4>「模糊圖片」與「取自圖片」指定來源圖</h4><div class="seg" id="bgp"></div></div>
    <div class="row"><input type="color" data-k="bgc" data-sc="g"><button type="button" id="eyb">吸取畫布顏色</button></div>
    ${sl('背景模糊程度','blur',10,150,1,'px')}
-   <div><h4>防色帶顆粒（匯出時加入，減少 IG 壓縮斷層）</h4>${sg('grain',[[0,'關'],[1,'輕'],[2,'中'],[3,'強']],'g','cols-4')}</div>`,
+   <div><h4>防色帶顆粒（匯出時加入，減少 IG 壓縮斷層）</h4>${sg('grain',[[0,'關'],[1,'輕'],[2,'中'],[3,'強']],'g','cols-4')}</div>
+   <div><h4>智慧邊緣 1-Bit 防色帶抖動（保留銳利細節與文字純淨）</h4>${sg('dither',[[0,'關'],[1,'輕'],[2,'中'],[3,'強']],'g','cols-4')}</div>
+   <div id="ditherOptWrap"><h4>1-Bit 抖動作用範圍</h4>${sg('ditherScope',[['smart','漸層＋模糊背景'],['bg','僅模糊背景']],'g','cols-2')}</div>`,
 
   // 分頁 5：輸出
   `<div>
@@ -1240,6 +1365,7 @@ function syncCtl(){
       }
     }
   });
+  $('#ditherOptWrap')?.classList.toggle('dim',!G.dither);
   $('#encWrap')?.classList.toggle('dim',G.fmt!=='image/jpeg');
   $('#qWrap')?.classList.toggle('dim',G.fmt==='image/png');
   syncFilterLabels();
@@ -1507,7 +1633,9 @@ function btns(){
 function undo(d){
   const n=hi+d;if(n<0||n>=hist.length)return;
   hi=n;const s=JSON.parse(hist[n]);
-  G=s.G;T=s.T;sel=s.sel.filter(byId);
+  G={...D,...s.G};
+  T={};if(s.T)for(const k in s.T)T[k]={...DT,...s.T[k]};
+  sel=s.sel.filter(byId);
   act=(sel.length&&s.act>=0)?clamp(s.act,0,sel.length-1):-1;
   if(G.t.reduce((a,b)=>a+b,0)!==sel.length)applyLay(0);
   endMode();ui();
