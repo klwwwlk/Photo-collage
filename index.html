@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#16171a">
-<title>Photo Collage v6.2 | 拼貼工作室</title>
+<title>Photo Collage v8 | 拼貼工作室</title>
 <style>
 :root{
   --bg:#16171a;--s:#1f2024;--s2:#2a2b31;--l:#34353c;--t:#ececf0;--d:#8b8c96;--a:#8b9bff;--ok:#34c759;--warn:#ff453a;
@@ -131,8 +131,12 @@ h4{margin:0 0 6px;font-size:12px;font-weight:500;color:var(--d);display:flex;jus
 .seg.cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:100%}
 .row-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%}
+.preset-list{display:flex;flex-direction:column;gap:6px;width:100%}
+.preset-list button{justify-content:space-between;padding:0 12px;background:#23252d;border:1px solid #353846}
+.preset-list button span{color:var(--a);font-size:12px;font-weight:600}
 
-.sl{width:100%;min-width:0}
+.sl{width:100%;min-width:0;transition:opacity .2s}
+.sl.dim,.dim{opacity:.42;pointer-events:none}
 .sl label{display:flex;justify-content:space-between;color:var(--d);font-size:12px;margin-bottom:2px}
 .sl b{font-weight:500;color:var(--t);transition:color .2s}
 .sl b.flash{color:var(--ok)}
@@ -155,7 +159,8 @@ input[type=range]::-moz-range-thumb{
 input[type=range]::-moz-range-thumb:active{transform:scale(1.08);background:var(--a);cursor:grabbing}
 .swatch-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .sw{width:28px;height:28px;min-height:0;border-radius:50%;padding:0;border:2px solid #ffffff33;flex:none}
-.hint{color:var(--d);font-size:11.5px;line-height:1.45}
+.hint{color:var(--d);font-size:11.5px;line-height:1.45;transition:color .2s}
+.hint.flash{color:var(--ok);font-weight:600}
 .ig-badge{background:#8b9bff18;border:1px solid #8b9bff44;color:#cfd6ff;padding:8px 10px;border-radius:7px;font-size:11.5px;line-height:1.45}
 .go{min-height:46px;font-weight:600;width:100%}
 
@@ -191,7 +196,7 @@ input[type=color]{width:100%;height:38px;border:0;border-radius:7px;background:v
 </head>
 <body>
 <header>
-  <h1>拼貼工作室 <small>v6.2</small></h1>
+  <h1>拼貼工作室 <small>v8</small></h1>
   <div class="hdr-btns">
     <button id="deselBtn" title="取消藍框預覽" aria-label="取消選取框">👁</button>
     <button id="cl" title="收合面板" aria-label="收合面板">⌄</button>
@@ -347,14 +352,16 @@ const P2N={gr:'顆粒強度',c:'反差',f:'褪色程度',v:'暗角濃度',b:'光
 FILTERS.forEach(f=>{const L=LK[f.id];if(L&&!L.keep){f.p1='冷 ↔ 暖色調';f.p2=P2N[L.k||'gr']}});
 const GTO=[[.05,.2,.3],[.55,.48,.44],[1,.64,.3]],GVG=[[.16,.07,.32],[.55,.38,.55],[.98,.82,.35]];
 
+const _bA=document.createElement('canvas'),_bB=document.createElement('canvas'),_bO=document.createElement('canvas');
 function blurData(src,w,h,rad){
   const f=Math.max(2,(rad/2)|0),sw=Math.max(8,(w/f)|0),sh=Math.max(8,(h/f)|0);
-  const mk=(a,b)=>{const c=document.createElement('canvas');c.width=a;c.height=b;const x=c.getContext('2d');x.imageSmoothingQuality='high';return[c,x]};
-  const[a,ax]=mk(sw,sh);ax.drawImage(src,0,0,sw,sh);
-  const[b,bx]=mk(Math.max(4,sw>>1),Math.max(4,sh>>1));bx.drawImage(a,0,0,b.width,b.height);
-  ax.clearRect(0,0,sw,sh);ax.drawImage(b,0,0,sw,sh);
-  const[o,ox]=mk(w,h);ox.drawImage(a,0,0,w,h);
-  const d=ox.getImageData(0,0,w,h).data;a.width=b.width=o.width=0;return d;
+  const setup=(c,a,b)=>{if(c.width!==a)c.width=a;if(c.height!==b)c.height=b;const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';return x};
+  const ax=setup(_bA,sw,sh);ax.clearRect(0,0,sw,sh);ax.drawImage(src,0,0,sw,sh);
+  const bw=Math.max(4,sw>>1),bh=Math.max(4,sh>>1);
+  const bx=setup(_bB,bw,bh);bx.clearRect(0,0,bw,bh);bx.drawImage(_bA,0,0,bw,bh);
+  ax.clearRect(0,0,sw,sh);ax.drawImage(_bB,0,0,sw,sh);
+  const ox=setup(_bO,w,h);ox.clearRect(0,0,w,h);ox.drawImage(_bA,0,0,w,h);
+  return ox.getImageData(0,0,w,h).data;
 }
 
 function processImageWithFilter(srcBmp,t){
@@ -382,9 +389,13 @@ function processImageWithFilter(srcBmp,t){
   let flS=null,flR=null;
   if(fid==='flutedglass'){flS=new Float32Array(w);flR=new Float32Array(w);const fq=(18+Math.round((p1+1)*22))*Math.PI*invW,sA=(4+p2*18)*amt*w/1080,rA=14*p2*amt;for(let x=0;x<w;x++){flS[x]=Math.sin(x*fq)*sA;flR[x]=Math.cos(x*fq)*rA}}
   const GS=fid==='duotone_to'?GTO:GVG;
+  const isSunset=fid==='sunset',isVhs=fid==='vhs',isLeak=fid==='lightleak',isWeave=fid==='canvasweave',isHalf=fid==='halftone';
 
   for(let y=0;y<h;y++){
-    const ny=y*invH,yw=y*w;
+    const ny=y*invH,yw=y*w,dy=ny-.5,dy2=dy*dy;
+    const sunGk=isSunset?Math.pow(ny,1.6)*(.35+p2*.55):0;
+    const vhsLn=isVhs?((y%per<per/2)?1:1-.18*pm):1;
+    const gy=(y/gsz)|0;
     for(let x=0;x<w;x++){
       const i=(yw+x)<<2,nx=x*invW;
       let r=d[i],g=d[i+1],b=d[i+2];
@@ -431,22 +442,22 @@ function processImageWithFilter(srcBmp,t){
           const m=c01((bL-thr)/(1-thr+.001))*bkS;
           r=1-(1-r)*(1-m*bc[0]);g=1-(1-g)*(1-m*bc[1]);b=1-(1-b)*(1-m*bc[2]);
         }
-        if(lv){const dx=nx-.5,dy=ny-.5,q=(dx*dx+dy*dy)*4-vp;if(q>0){const vg=1-lv*q*q*.25;r*=vg;g*=vg;b*=vg}}
-        if(fid==='lightleak'){
-          const dd=Math.hypot((nx-(.2+(p1+1)*.3))*.9,ny*1.1),m=Math.min(.95,Math.pow(c01(1-dd*1.5),2)*p2*1.8),u=c01(dd*1.5);
+        if(lv){const dx=nx-.5,q=(dx*dx+dy2)*4-vp;if(q>0){const vg=1-lv*q*q*.25;r*=vg;g*=vg;b*=vg}}
+        if(isLeak){
+          const dd=Math.hypot((nx-(.2+(p1+1)*.3))*.9,ny*1.1),e1=c01(1-dd*1.5),m=Math.min(.95,e1*e1*p2*1.8),u=c01(dd*1.5);
           r=1-(1-r)*(1-m);g=1-(1-g)*(1-m*(.5-.3*u));b=1-(1-b)*(1-m*(.1+.25*u));
-        }else if(fid==='sunset'){
-          const gk=Math.pow(ny,1.6)*(.35+p2*.55);r=1-(1-r)*(1-gk*.85);g=1-(1-g)*(1-gk*.4);b=1-(1-b)*(1-gk*.08);
-        }else if(fid==='canvasweave'){
+        }else if(isSunset){
+          r=1-(1-r)*(1-sunGk*.85);g=1-(1-g)*(1-sunGk*.4);b=1-(1-b)*(1-sunGk*.08);
+        }else if(isWeave){
           const tw=1+Math.sin(x*wvF)*Math.sin(y*wvF)*wvD*1.5+hash(x,y)*wvD*.4;r*=tw;g*=tw;b*=tw;
-        }else if(fid==='halftone'){
+        }else if(isHalf){
           lm=.299*r+.587*g+.114*b;const cx=(x%htSz)-htSz/2,cy=(y%htSz)-htSz/2,dot=lm>Math.hypot(cx,cy)/(htSz*.7)?.96:.08;
           r+=(dot-r)*htMix;g+=(dot-g)*htMix;b+=(dot-b)*htMix;
-        }else if(fid==='vhs'){
-          const ln=(y%per<per/2)?1:1-.18*pm;r*=ln;g*=ln;b*=ln;
+        }else if(isVhs){
+          r*=vhsLn;g*=vhsLn;b*=vhsLn;
         }
         if(lgr){
-          const q=c01(.299*r+.587*g+.114*b),gm=.25+3*q*(1-q),gx=(x/gsz)|0,gy=(y/gsz)|0,n=hash(gx,gy)*2*lgr*gm;
+          const q=c01(.299*r+.587*g+.114*b),gm=.25+3*q*(1-q),gx=(x/gsz)|0,n=hash(gx,gy)*2*lgr*gm;
           if(mono){r+=n;g+=n;b+=n}else{const cr=hash(gx+313,gy+7)*lgr*gm*.7;r+=n+cr;g+=n;b+=n-cr}
         }
         r*=255;g*=255;b*=255;
@@ -556,11 +567,9 @@ function size(){
     const[p,q]=G.ratio.split(':');
     a=p/q;
   }
-  if(G.res===1440){
-    // 寬度基準 1440 px：3:4 為 1440×1920，4:3 為 1440×1080
-    if(a>=1)return[1440,Math.round(1440/a)];
-    return[1440,Math.round(1440/a)];
-  }
+  // 寬度基準 1440 px：3:4 為 1440×1920，4:3 為 1440×1080
+  if(G.res===1440)return[1440,Math.round(1440/a)];
+  // 其他檔位採長邊基準：如 1920 + 9:16 限動 = 1080×1920
   return a>=1?[G.res,Math.round(G.res/a)]:[Math.round(G.res*a),G.res];
 }
 function rr(x,X,Y,w,h,r){
@@ -587,8 +596,8 @@ function blurBg(x,s,W,H,b,k){
   x.fillStyle='rgba(0,0,0,.28)';x.fillRect(0,0,W,H);
   if(!k)t.width=0;
 }
-function D2(t,r,s){
-  const q=t.rot%180,sw=q?s.height:s.width,sh=q?s.width:s.height,ia=sw/sh,ra=r.w/r.h;
+function D2(t,r,o){
+  const q=t.rot%180,sw=q?o.h:o.w,sh=q?o.w:o.h,ia=sw/sh,ra=r.w/r.h;
   let bw,bh;
   if((ia>ra)===(t.fit==='cover')){bh=r.h;bw=bh*ia;}else{bw=r.w;bh=bw/ia;}
   return[bw*t.z,bh*t.z];
@@ -710,7 +719,7 @@ function render(c,W,H,pv){
   objs.forEach((o,i)=>{
     const r=R[i];if(!r)return;
     const t=tf(o.id);
-    const[dw,dh]=D2(t,r,pv?o.prev:o.bmp);
+    const[dw,dh]=D2(t,r,o);
     const dx=r.x+(r.w-dw)/2+t.x/100*r.w;
     const dy=r.y+(r.h-dh)/2+t.y/100*r.h;
     const vx=Math.max(r.x,dx),vy=Math.max(r.y,dy);
@@ -822,6 +831,7 @@ async function addFiles(fl){
   let ok=0,bad=0;
   for(const f of fs){
     msg(`載入中 ${ok+bad+1}/${fs.length}…`);
+    await new Promise(r=>setTimeout(r,0));
     try{
       let b;
       try{b=await createImageBitmap(f);}catch{b=await viaImg(f);}
@@ -970,8 +980,8 @@ $('#ebc').onclick=endMode;
 /* ---------- 控制面板建構 ---------- */
 const sl=(l,k,mn,mx,s,u,sc='g',idAttr='')=>
   `<div class="sl"${idAttr?` id="${idAttr}"`:''}><label><span>${l}</span><b></b></label><input type="range" data-k="${k}" data-sc="${sc}" data-u="${u}" data-d="${(sc=='c'?DT:D)[k]}" min="${mn}" max="${mx}" step="${s}"></div>`;
-const sg=(k,o,sc='g',cls='')=>
-  `<div class="seg ${cls}" data-k="${k}" data-sc="${sc}">${o.map(([v,l])=>`<button type="button" data-v="${v}">${l}</button>`).join('')}</div>`;
+const sg=(k,o,sc='g',cls='',idAttr='')=>
+  `<div class="seg ${cls}"${idAttr?` id="${idAttr}"`:''} data-k="${k}" data-sc="${sc}">${o.map(([v,l])=>`<button type="button" data-v="${v}">${l}</button>`).join('')}</div>`;
 
 let activeFilterCat='all';
 
@@ -1073,11 +1083,18 @@ const pages=[
    <div><h4>防色帶顆粒（匯出時加入，減少 IG 壓縮斷層）</h4>${sg('grain',[[0,'關'],[1,'輕'],[2,'中'],[3,'強']],'g','cols-4')}</div>`,
 
   // 分頁 5：輸出
-  `<div><h4>寬度／長邊基準（IG 最高畫質推薦 1440）</h4>${sg('res',[[1080,'1080'],[1440,'1440 IG'],[2160,'2160'],[3240,'3240'],[4096,'4096']],'g','cols-3')}</div>
+  `<div>
+     <h4>IG 最佳匯出預設（自動設 JPG 88% · 智慧壓縮）</h4>
+     <div class="preset-list">
+       <button type="button" id="presetIg34">一鍵 IG 3:4 直<span>1440×1920</span></button>
+       <button type="button" id="presetIg43">一鍵 IG 4:3 橫<span>1440×1080</span></button>
+       <button type="button" id="presetIgStory">一鍵 IG 限動 9:16<span>1080×1920</span></button>
+     </div>
+   </div>
+   <div><h4>解析度基準（1440 寬度基準／其餘長邊基準）</h4>${sg('res',[[1080,'1080'],[1440,'1440 IG'],[1920,'1920 限動'],[2160,'2160'],[3240,'3240'],[4096,'4096']],'g','cols-3')}</div>
    <div><h4>檔案格式</h4>${sg('fmt',[['image/jpeg','JPG'],['image/png','PNG（無損）'],['image/webp','WebP']],'g','cols-3')}</div>
-   <div><h4>JPEG 編碼模式（JPG 生效）</h4>${sg('enc',[['auto','智慧（MozJPEG 優先）'],['native','標準 JPG（快速）']],'g','cols-2')}</div>
-   ${sl('壓縮品質（IG 最佳 85%～92%）','q',60,100,1,'%')}
-   <div class="row"><button type="button" id="presetIg34">一鍵 IG 3:4（1440×1920）</button><button type="button" id="presetIg43">一鍵 IG 4:3（1440×1080）</button></div>
+   <div id="encWrap"><h4>JPEG 編碼模式（JPG 生效）</h4>${sg('enc',[['auto','智慧（MozJPEG 優先）'],['native','標準 JPG（快速）']],'g','cols-2')}</div>
+   ${sl('壓縮品質（IG 最佳 85%～92%）','q',60,100,1,'%','g','qWrap')}
    <div class="hint" id="info"></div>
    <div class="ig-badge">💡 瀏覽器原生尚無官方 <b>jpegli</b> WASM 套件；本版在 <b>JPG</b> 下支援 <b>MozJPEG</b> 高效壓縮（離線或無網路時自動改用標準 JPG）。若需 <b>jpegli</b> 編碼，建議存 <b>PNG（無損）</b> 後交由 <b>Image Toolbox</b> 轉檔。</div>
    <button type="button" class="on go" id="save">儲存高畫質圖片</button>
@@ -1192,13 +1209,23 @@ $('#resetFilterAll').onclick=()=>{
   syncCtl();draw();snap();msg('已清除所有圖片濾鏡');
 };
 
+function flashInfo(text){
+  const el=$('#info');
+  el.classList.add('flash');
+  setTimeout(()=>el.classList.remove('flash'),650);
+  msg(text);
+}
 $('#presetIg34').onclick=()=>{
-  G.ratio='3:4';G.res=1440;G.fmt='image/jpeg';G.q=88;
-  syncCtl();draw();snap();msg('已套用 IG 直式 3:4（1440×1920，品質 88%）');
+  G.ratio='3:4';G.res=1440;G.fmt='image/jpeg';G.enc='auto';G.q=88;
+  syncCtl();draw();snap();flashInfo('已套用 IG 3:4 直（1440×1920，品質 88%）');
 };
 $('#presetIg43').onclick=()=>{
-  G.ratio='4:3';G.res=1440;G.fmt='image/jpeg';G.q=88;
-  syncCtl();draw();snap();msg('已套用 IG 橫式 4:3（1440×1080，品質 88%）');
+  G.ratio='4:3';G.res=1440;G.fmt='image/jpeg';G.enc='auto';G.q=88;
+  syncCtl();draw();snap();flashInfo('已套用 IG 4:3 橫（1440×1080，品質 88%）');
+};
+$('#presetIgStory').onclick=()=>{
+  G.ratio='9:16';G.res=1920;G.fmt='image/jpeg';G.enc='auto';G.q=88;
+  syncCtl();draw();snap();flashInfo('已套用 IG 限動 9:16（1080×1920，品質 88%）');
 };
 
 function syncCtl(){
@@ -1213,9 +1240,12 @@ function syncCtl(){
       }
     }
   });
+  $('#encWrap')?.classList.toggle('dim',G.fmt!=='image/jpeg');
+  $('#qWrap')?.classList.toggle('dim',G.fmt==='image/png');
   syncFilterLabels();
   const[w,h]=size();
-  $('#info').textContent=`輸出尺寸 ${w} × ${h} px（${(w*h/1e6).toFixed(1)} MP）`;
+  const fmtNote=G.fmt==='image/png'?' · 無損 PNG':` · 品質 ${G.q}%`;
+  $('#info').textContent=`輸出尺寸 ${w} × ${h} px（${(w*h/1e6).toFixed(1)} MP${fmtNote}）`;
 }
 
 let _ss=0;const syncSoon=()=>{if(_ss)return;_ss=requestAnimationFrame(()=>{_ss=0;syncCtl();});};
@@ -1348,7 +1378,7 @@ function snapPct(ax,p){
   GD[ax]=null;
   const r=PR[act],o=byId(sel[act]);
   if(!G.snap||!r||!o)return p;
-  const t=tf(o.id),[dw,dh]=D2(t,r,o.prev),X=ax==='x',S=X?dw:dh,C=X?r.w:r.h,c=p/100*C;
+  const t=tf(o.id),[dw,dh]=D2(t,r,o),X=ax==='x',S=X?dw:dh,C=X?r.w:r.h,c=p/100*C;
   const th=8*cv.width/cv.getBoundingClientRect().width,m=(S-C)/2;
   let b=null;
   [[m,0],[0,C/2],[-m,C]].forEach(([v,g])=>{if(Math.abs(c-v)<th&&(!b||Math.abs(c-v)<Math.abs(c-b[0])))b=[v,g];});
@@ -1359,7 +1389,7 @@ function snapPct(ax,p){
 function align(a){
   const id=ensureActive();if(!id)return;
   const r=PR[act],o=byId(id);if(!r||!o)return;
-  const t=tf(id),[dw,dh]=D2(t,r,o.prev);
+  const t=tf(id),[dw,dh]=D2(t,r,o);
   if(a==='l')t.x=(dw-r.w)/2/r.w*100;
   if(a==='r')t.x=(r.w-dw)/2/r.w*100;
   if(a==='t')t.y=(dh-r.h)/2/r.h*100;
@@ -1478,7 +1508,7 @@ function undo(d){
   const n=hi+d;if(n<0||n>=hist.length)return;
   hi=n;const s=JSON.parse(hist[n]);
   G=s.G;T=s.T;sel=s.sel.filter(byId);
-  act=s.act>=0?clamp(s.act,0,sel.length-1):-1;
+  act=(sel.length&&s.act>=0)?clamp(s.act,0,sel.length-1):-1;
   if(G.t.reduce((a,b)=>a+b,0)!==sel.length)applyLay(0);
   endMode();ui();
 }
@@ -1486,7 +1516,7 @@ $('#un').onclick=()=>undo(-1);
 $('#re').onclick=()=>undo(1);
 
 (()=>{
-  const P=new Map();let mode=null,dv=null,ld,d0,z0,rx=0,ry=0,lastTap=0,dblI=-1;
+  const P=new Map();let mode=null,dv=null,ld,sd,d0,z0,rx=0,ry=0,lastTap=0,dblI=-1,moved=0;
   const rw=()=>{const t=tf(sel[act]);rx=t.x;ry=t.y;};
   const pt=e=>{const r=cv.getBoundingClientRect(),k=cv.width/r.width;return{x:(e.clientX-r.left)*k,y:(e.clientY-r.top)*k,k};};
 
@@ -1512,7 +1542,7 @@ $('#re').onclick=()=>undo(1);
       return;
     }
 
-    ld=p;const hr=18*p.k;
+    ld=sd=p;moved=0;const hr=18*p.k;
     dv=PV.find(d=>d.o==='h'?Math.abs(p.y-d.y1)<hr&&p.x>d.x1-hr&&p.x<d.x2+hr:Math.abs(p.x-d.x1)<hr&&p.y>d.y1-hr&&p.y<d.y2+hr);
     if(dv){
       mode='div';
@@ -1524,8 +1554,8 @@ $('#re').onclick=()=>undo(1);
           mode=null;return;
         }
         const now=Date.now();
-        if(i===act&&dblI===i&&now-lastTap<300){const t=tf(sel[i]);t.z=1;t.x=0;t.y=0;syncCtl();draw();snap();msg('已重設此圖縮放與位置');}
-        lastTap=now;dblI=i;
+        if(i===act&&dblI===i&&now-lastTap<300){const t=tf(sel[i]);t.z=1;t.x=0;t.y=0;syncCtl();draw();snap();msg('已重設此圖縮放與位置');lastTap=0;}
+        else{lastTap=now;dblI=i;}
         if(i!==act)pick(i);
         mode='pan';rw();
       }else{
@@ -1545,6 +1575,8 @@ $('#re').onclick=()=>undo(1);
     }
     if(P.size!==1||!mode)return;
     const dx=p.x-ld.x,dy=p.y-ld.y;ld=p;dirty=1;
+    if(sd&&Math.hypot(p.x-sd.x,p.y-sd.y)>8*p.k)moved=1;
+    if(moved)dblI=-1;
     if(mode==='div'){
       const w=dv.p==='P'?G.P:G.S[dv.ti],i=dv.i,sum=w.reduce((a,b)=>a+b,0),pair=w[i]+w[i+1],mn=pair*.15;
       w[i]=clamp(w[i]+(dv.o==='h'?dy:dx)/dv.span*sum,mn,pair-mn);w[i+1]=pair-w[i];
@@ -1559,19 +1591,27 @@ $('#re').onclick=()=>undo(1);
 
   const end=e=>{
     P.delete(e.pointerId);
-    if(P.size===1&&act>=0){ld=[...P.values()][0];mode='pan';rw();}
+    if(P.size===1&&act>=0){ld=sd=[...P.values()][0];mode='pan';rw();}
     else if(!P.size){mode=null;dv=null;GD={};draw();if(dirty){dirty=0;snap();}}
   };
   cv.addEventListener('pointerup',end);
   cv.addEventListener('pointercancel',end);
 })();
 
-/* ---------- MozJPEG WASM 編碼器（支援自動 fallback） ---------- */
+/* ---------- MozJPEG WASM 編碼器（支援逾時自動 fallback） ---------- */
 async function loadMozJpeg(){
   if(mozEncPromise)return mozEncPromise;
   mozEncPromise=(async()=>{
-    const mod=await import('https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/encode.js?module');
-    return mod.encode;
+    const loader=(async()=>{
+      try{
+        const m=await import('https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/+esm');
+        if(m&&typeof m.encode==='function')return m.encode;
+      }catch{}
+      const m2=await import('https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/encode.js?module');
+      return m2.encode;
+    })();
+    const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),5000));
+    return await Promise.race([loader,timeout]);
   })().catch(()=>{mozEncPromise=null;return null;});
   return mozEncPromise;
 }
@@ -1584,11 +1624,12 @@ async function encodeCanvasBlob(c){
         msg('MozJPEG 編碼中…');
         const imgData=c.getContext('2d').getImageData(0,0,c.width,c.height);
         const buf=await mozEncode(imgData,{quality:G.q});
-        return new Blob([buf],{type:'image/jpeg'});
+        return{blob:new Blob([buf],{type:'image/jpeg'}),encLabel:'MozJPEG'};
       }
     }catch{}
   }
-  return new Promise(r=>c.toBlob(r,G.fmt,G.q/100));
+  const blob=await new Promise(r=>c.toBlob(r,G.fmt,G.q/100));
+  return{blob,encLabel:G.fmt==='image/jpeg'?'標準JPG':''};
 }
 
 async function exp(share){
@@ -1598,10 +1639,10 @@ async function exp(share){
   const[W,H]=size(),c=document.createElement('canvas');
   try{
     render(c,W,H,false);
-    const blob=await encodeCanvasBlob(c);
+    const{blob,encLabel}=await encodeCanvasBlob(c);
     if(!blob)throw 0;
     const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[G.fmt]||'jpg';
-    const name=`collage_v6_2_${W}x${H}_${Date.now()}.${ext}`;
+    const name=`collage_v8_${W}x${H}_${Date.now()}.${ext}`;
     if(share){
       const f=new File([blob],name,{type:blob.type});
       if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
@@ -1611,12 +1652,12 @@ async function exp(share){
       document.body.append(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(a.href),8000);
     }
-    const modeTag=G.fmt==='image/jpeg'?(G.enc==='auto'&&mozEncPromise?' · MozJPEG':' · 標準JPG'):'';
+    const modeTag=encLabel?` · ${encLabel}`:'';
     msg(`完成：${W}×${H}${modeTag}，${(blob.size/1048576).toFixed(2)} MB`);
   }catch(err){
     msg(err==='ns'?'此瀏覽器無法直接分享檔案，請改用「儲存高畫質圖片」':err&&err.name==='AbortError'?'已取消分享':'匯出失敗，請降低解析度後再試');
   }finally{
-    c.width=0;c.height=0;SHC.width=0;SHC.height=0;busy=0;
+    c.width=0;c.height=0;SHC.width=0;SHC.height=0;_bA.width=_bB.width=_bO.width=0;busy=0;
   }
 }
 
